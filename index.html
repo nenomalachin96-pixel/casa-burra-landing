@@ -31,7 +31,7 @@
   --mono:"DM Mono",ui-monospace,"Courier New",monospace;
   --side:clamp(16px,4.6vw,66px);
 }
-:root.dk{
+.dk{
   --ink:#f4eee3;
   --ink-2:#e6d6c4;
   --cream:#1d1712;
@@ -51,8 +51,8 @@ h2,p{margin:0}
 
 /* ---------- NAV ---------- */
 .nav{position:fixed;inset:0 0 auto 0;z-index:20;display:flex;align-items:center;gap:44px;padding:24px var(--side);color:var(--ink);transition:color .5s}
-.nav::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--page) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid #1d171214;opacity:0;transition:opacity .4s}
-.nav.solid::before{opacity:1}
+.nav::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--page) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid #1d171214;opacity:0;visibility:hidden;transition:opacity .4s,visibility 0s .4s}
+.nav.solid::before{opacity:1;visibility:visible;transition:opacity .4s}
 .nav.solid{--ink:#1d1712;--cream:#f4eee3}
 .mark{display:flex;align-items:center;gap:10px;font-family:var(--hand);font-size:28px;line-height:1;letter-spacing:.06em;white-space:nowrap}
 .mark i{display:block;width:34px;height:31px;background:currentColor;-webkit-mask:url(assets/burra.png) center/contain no-repeat;mask:url(assets/burra.png) center/contain no-repeat;transform:translateY(-2px)}
@@ -70,7 +70,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(-
 
 /* ---------- HERO ---------- */
 #process{position:relative;height:1100vh}
-.stick{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+.stick{color:var(--ink);transition:color .5s;position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
 #cv{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity 1.2s}
 #cv.on{opacity:1}
 .beat{position:absolute;inset:0;pointer-events:none;--o:1;--dir:1}
@@ -441,56 +441,54 @@ form input:focus{border-color:#f4eee3;border-style:solid}
 </section>
 </main>
 
-<script src="sets.js"></script>
+<script src="sets.js?v=2"></script>
 <script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
 <script>
 (()=>{
 const N=530, LAST=N-1, FPS=25;
 const VIDEO="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261208_123020_2185adcc-36d5-44b5-b0a6-c8f6cbc3f088.mp4";
-const root=document.documentElement, hero=document.getElementById('process'), cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+const root=document.documentElement, hero=document.getElementById('process'), cv=document.getElementById('cv'), ctx=cv.getContext('2d',{alpha:false});
 const nav=document.getElementById('nav'), rail=[...document.querySelectorAll('#rail li')];
 const beats=[...document.querySelectorAll('.beat')], cards=[...document.querySelectorAll('.ic')];
 const phone=innerWidth<=760, SW=phone?960:1600, SH=phone?540:900, SET=phone?'m':'d';
-const frames=new Array(N).fill(null);
+const frames=new Array(N).fill(null);      // compressed frames (Blob), as downloaded
 const clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v;
 
-/* ---- colour sampling ---- */
-const sc=document.createElement('canvas'); sc.width=sc.height=8; const sx=sc.getContext('2d',{willReadFrequently:true});
-const pre=window.CB_SET||'';
-function preset(i){const h=pre.substr(i*6,6);return h.length===6?[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]:[244,238,227]}
-function sample(img,i){
-  if(img._c) return img._c;
-  try{sx.clearRect(0,0,8,8);sx.drawImage(img,0,0,8,8);const d=sx.getImageData(0,0,8,8).data;let r=0,g=0,b=0;
-    for(const p of [0,7,56,63]){r+=d[p*4];g+=d[p*4+1];b+=d[p*4+2]}img._c=[r/4|0,g/4|0,b/4|0];}
-  catch(e){img._c=preset(i)}
-  return img._c;
-}
-let dark=false;
+/* ---- frame colours: measured once at build time (sets.js), so no pixel read-back while scrolling ---- */
+const pre=(window.CB_SET||{})[SET]||'';
+const cols=Array.from({length:N},(_,i)=>{const h=pre.slice(i*6,i*6+6);return h.length===6?[0,2,4].map(k=>parseInt(h.slice(k,k+2),16)):[244,238,227]});
+const scrims=beats.map(b=>b.querySelector('.scrim'));
+const themed=[nav,hero.querySelector('.stick')];   // only the film and the bar change colour, not the whole page
+let dark=false,setCss='',rootCss='';
 function applySet(c){
-  const css=`rgb(${c[0]},${c[1]},${c[2]})`; root.style.setProperty('--set',css);
+  setCss=`rgb(${c[0]},${c[1]},${c[2]})`;
   const L=(.2126*c[0]+.7152*c[1]+.0722*c[2])/255;
-  if(!dark&&L<.4){dark=true;root.classList.add('dk')}else if(dark&&L>.5){dark=false;root.classList.remove('dk')}
-  return css;
+  if(!dark&&L<.4){dark=true;themed.forEach(x=>x.classList.add('dk'))}else if(dark&&L>.5){dark=false;themed.forEach(x=>x.classList.remove('dk'))}
+  return setCss;
 }
 
 /* ---- loading: hosted WebP frames, MP4 decode as fallback ---- */
-const poster=new Image(); poster.crossOrigin='anonymous'; poster.src='assets/poster.webp';
-poster.onload=()=>{dirty=true};
+const poster=new Image();let posterOk=false;
+poster.onload=()=>{posterOk=true};poster.src='assets/poster.webp';
 function hosted(){
-  const order=[],seen=new Uint8Array(N);
-  for(const s of [24,8,4,2,1]) for(let i=0;i<N;i+=s) if(!seen[i]){seen[i]=1;order.push(i)}
-  if(!seen[LAST]){order.splice(1,0,LAST)}
-  let k=0,busy=0,failed=false;
-  const next=()=>{while(busy<6&&k<order.length&&!failed){const i=order[k++];busy++;const im=new Image();im.decoding='async';
-    im.onload=()=>{frames[i]=im;busy--;dirty=true;next()};
-    im.onerror=()=>{busy--;if(i===0&&!failed){failed=true;decodeVideo()}else next()};
-    im.src=`assets/frames/${SET}/${String(i+1).padStart(4,'0')}.webp`;}};
+  const local=location.protocol==='file:',asked=new Uint8Array(N),coarse=[];
+  for(const s of [24,8]) for(let i=0;i<N;i+=s) if(!coarse.includes(i))coarse.push(i);
+  coarse.splice(1,0,LAST);
+  let busy=0,failed=false;
+  const get=i=>{const url=`assets/frames/${SET}/${String(i+1).padStart(4,'0')}.webp`;
+    if(local)return new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=url});
+    return fetch(url).then(r=>{if(!r.ok)throw 0;return r.blob()});};
+  // sparse pass first, then whatever is closest to where the visitor is
+  const choose=()=>{while(coarse.length){const i=coarse.shift();if(!asked[i])return i}
+    const c=Math.round(cur);for(let d=0;d<N;d++){const a=c+d*dir,b=c-d*dir;if(a>=0&&a<N&&!asked[a])return a;if(b>=0&&b<N&&!asked[b])return b}return -1};
+  const next=()=>{while(busy<8&&!failed){const i=choose();if(i<0)return;asked[i]=1;busy++;
+    get(i).catch(()=>get(i)).then(b=>{frames[i]=b},()=>{if(i===0){failed=true;decodeVideo()}}).then(()=>{busy--;next()});}};
   next();
 }
 function decodeVideo(){
   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.crossOrigin='anonymous';v.preload='auto';v.src=VIDEO;
   const oc=document.createElement('canvas');oc.width=SW;oc.height=SH;const ox=oc.getContext('2d');
-  const grab=i=>new Promise(res=>{if(frames[i]){res();return}ox.drawImage(v,0,0,SW,SH);oc.toBlob(b=>{const im=new Image();im.onload=()=>{frames[i]=im;dirty=true;res()};im.src=URL.createObjectURL(b)},'image/jpeg',.86)});
+  const grab=i=>new Promise(res=>{if(frames[i]){res();return}ox.drawImage(v,0,0,SW,SH);oc.toBlob(b=>{frames[i]=b;res()},'image/jpeg',.86)});
   const pass=rate=>new Promise(done=>{v.playbackRate=rate;v.currentTime=0;
     const cb=(now,m)=>{grab(Math.min(LAST,Math.round(m.mediaTime*FPS)));if(!v.ended)v.requestVideoFrameCallback(cb)};
     v.requestVideoFrameCallback&&v.requestVideoFrameCallback(cb);v.onended=()=>done();v.play().catch(()=>done());});
@@ -500,67 +498,108 @@ function decodeVideo(){
     for(const i of missing()){await new Promise(r=>{v.onseeked=r;v.currentTime=(i+.5)/FPS});await grab(i)}
   },{once:true});
 }
-hosted();
+
+/* ---- decoding: a small window of ready-to-draw bitmaps around the playhead, decoded off the main thread ---- */
+const ready=new Map(),pending=new Set(),AHEAD=phone?16:12,KEEP=phone?36:26,JOBS=phone?3:4;
+function decode(i){
+  pending.add(i);
+  createImageBitmap(frames[i]).then(b=>{ready.set(i,b);trim()},()=>{frames[i]=null}).then(()=>{pending.delete(i);pump()});
+}
+function trim(){
+  while(ready.size>KEEP){let far=-1,fd=-1;const c=Math.round(cur);
+    for(const k of ready.keys()){if(k===drawnIdx)continue;const d=(k-c)*dir<0?(c-k)*dir*2:Math.abs(k-c);if(d>fd){fd=d;far=k}}
+    ready.get(far).close();ready.delete(far);}
+}
+function near(i){ // closest downloaded frame within ±32
+  if(frames[i])return i;
+  for(let d=1;d<=32;d++){if(i-d>=0&&frames[i-d])return i-d;if(i+d<N&&frames[i+d])return i+d}
+  return -1;
+}
+function pump(){
+  const c=Math.round(cur),step=Math.max(1,Math.round(Math.abs(vel)));
+  for(let k=0;k<=AHEAD&&pending.size<JOBS;k++){
+    const p=c+k*step*dir;if(p<0||p>LAST)break;
+    const i=near(p);if(i>=0&&!ready.has(i)&&!pending.has(i))decode(i);
+  }
+  for(let k=1;k<=4&&step===1&&pending.size<JOBS;k++){const i=c-k*dir;if(i>=0&&i<N&&frames[i]&&!ready.has(i)&&!pending.has(i))decode(i)}
+}
 
 /* ---- canvas ---- */
-let W=0,H=0,dirty=true;
-function resize(){const dpr=Math.min(devicePixelRatio||1,2);W=Math.round(cv.clientWidth*dpr);H=Math.round(cv.clientHeight*dpr);cv.width=W;cv.height=H;dirty=true}
-addEventListener('resize',resize);resize();
-function pick(i){
-  if(frames[i])return[frames[i],i];
-  for(let d=1;d<=32;d++){if(i-d>=0&&frames[i-d])return[frames[i-d],i-d];if(i+d<N&&frames[i+d])return[frames[i+d],i+d]}
-  if(poster.complete&&poster.naturalWidth)return[poster,0];
-  return[null,i];
+let W=0,H=0,force=true,heroH=0,stickH=0,heroTop=0;
+function resize(){
+  const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);
+  heroH=hero.offsetHeight;stickH=cv.clientHeight;heroTop=hero.getBoundingClientRect().top+scrollY;
+  if(w===W&&h===H)return;          // Android fires resize when the address bar hides: nothing to redo
+  W=w;H=h;cv.width=W;cv.height=H;force=true;
 }
-let drawnImg=null,drawnIdx=-1,shown=false;
-function draw(i){
-  const[img,j]=pick(i);if(!img)return;
-  if(img===drawnImg&&!dirty)return;
-  drawnImg=img;drawnIdx=i;dirty=false;
-  const c=sample(img,j),css=applySet(c);
-  ctx.fillStyle=css;ctx.fillRect(0,0,W,H);
+addEventListener('resize',resize);
+let drawnIdx=-1,shown=false;
+function paint(img,j){
+  const c=cols[j],css=applySet(c);
   const iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height,ar=iw/ih;
   if(W/H>=1.2){const s=Math.max(W/iw,H/ih),dw=iw*s,dh=ih*s;ctx.drawImage(img,(W-dw)/2,(H-dh)/2,dw,dh)}
-  else{const dh=H*.5,dw=dh*ar,x=(W-dw)/2,y=H*.32-dh/2;ctx.drawImage(img,x,y,dw,dh);
+  else{ctx.fillStyle=css;ctx.fillRect(0,0,W,H);
+    const dh=H*.5,dw=dh*ar,x=(W-dw)/2,y=H*.32-dh/2;ctx.drawImage(img,x,y,dw,dh);
     const f=dh*.14,t=`rgba(${c[0]},${c[1]},${c[2]},0)`;
     let g=ctx.createLinearGradient(0,y,0,y+f);g.addColorStop(0,css);g.addColorStop(1,t);ctx.fillStyle=g;ctx.fillRect(0,y-1,W,f+1);
     g=ctx.createLinearGradient(0,y+dh-f,0,y+dh);g.addColorStop(0,t);g.addColorStop(1,css);ctx.fillStyle=g;ctx.fillRect(0,y+dh-f,W,f+1);}
   if(!shown){shown=true;cv.classList.add('on')}
+}
+function draw(idx){
+  let best=-1,bd=1e9;
+  for(const k of ready.keys()){const d=Math.abs(k-idx);if(d<bd){bd=d;best=k}}
+  if(best<0){if(posterOk&&force&&drawnIdx<0){paint(poster,0);force=false}return}
+  if(!force){
+    if(best===drawnIdx)return;
+    if(drawnIdx>=0&&Math.abs(vel)>.5&&(best-drawnIdx)*dir<0)return;   // never step backwards mid-scroll
+  }
+  paint(ready.get(best),best);drawnIdx=best;force=false;
 }
 
 /* ---- scroll math ---- */
 const SEG=[[0,.257],[.259,.376],[.378,.556],[.558,.641],[.643,.801],[.803,1]];
 const WIN=[[0,.5],[.2,.85],[.2,.85],[.12,.9],[.25,.85],[.5,1.01]];
 const BW=WIN.map((w,k)=>{const[a,b]=SEG[k],l=b-a;return[a+w[0]*l,a+w[1]*l]});
-const tilts=cards.map(c=>+c.dataset.t);
-let cur=0,lastU=-1,still=0,lastE=-1,lastActive=0;
-function frame(){
-  const r=hero.getBoundingClientRect(),span=hero.offsetHeight-innerHeight;
-  const u=clamp(span>0?-r.top/span:0);
+const tilts=cards.map(c=>+c.dataset.t),lastO=beats.map(()=>-1),lastDir=beats.map(()=>0),lastN=cards.map(()=>-1),scrimCss=beats.map(()=>'');
+let cur=0,vel=0,dir=1,lastU=-1,still=0,lastE=-1,lastActive=0,lastT=0,solid=false;
+function frame(t){
+  const dt=lastT?Math.min(t-lastT,100):16.667;lastT=t;
+  const y=scrollY-heroTop,span=heroH-stickH;
+  const s=heroH-y<70;if(s!==solid){solid=s;nav.classList.toggle('solid',s)}
+  const u=clamp(span>0?y/span:0);
   if(Math.abs(u-lastU)<1e-5)still++;else still=0;lastU=u;
   let target=u*LAST;if(still>8)target=Math.round(target);
-  cur+=(target-cur)*.14;if(Math.abs(target-cur)<.01)cur=target;
-  const idx=Math.round(cur);
-  if(idx!==drawnIdx||dirty||pick(idx)[0]!==drawnImg){dirty=true;draw(idx)}
+  const was=cur;
+  cur+=(target-cur)*(1-Math.pow(.86,dt/16.667));if(Math.abs(target-cur)<.01)cur=target;   // same easing at 60, 90 or 120 Hz
+  vel=cur-was;if(vel)dir=vel>0?1:-1;
+  pump();draw(Math.round(cur));
+  if(still>8&&cur===target&&setCss&&rootCss!==setCss){rootCss=setCss;root.style.backgroundColor=setCss}
   const E=cur/LAST;
-  nav.classList.toggle('solid',r.bottom<70);
+  beats.forEach((b,k)=>{if(scrims[k]&&lastO[k]>0&&scrimCss[k]!==setCss){scrimCss[k]=setCss;scrims[k].style.setProperty('--set',setCss)}});
   if(E!==lastE){lastE=E;
     beats.forEach((b,k)=>{const[s,e]=BW[k];
-      const fi=s<=0?1:clamp((E-s)/.025),fo=e>=1?1:clamp((e-E)/.025),o=Math.min(fi,fo);
-      b.style.opacity=o;b.style.visibility=o<.002?'hidden':'visible';
-      b.style.setProperty('--o',o.toFixed(4));b.style.setProperty('--dir',E<s+.025?1:-1);});
+      const fi=s<=0?1:clamp((E-s)/.025),fo=e>=1?1:clamp((e-E)/.025);let o=Math.min(fi,fo);if(o<.002)o=0;
+      const d=E<s+.025?1:-1;
+      if(o===lastO[k]&&(d===lastDir[k]||o===0||o===1))return;
+      lastO[k]=o;lastDir[k]=d;
+      b.style.opacity=o;b.style.visibility=o?'visible':'hidden';
+      if(o){b.style.setProperty('--o',o.toFixed(4));b.style.setProperty('--dir',d)}});
     const s6=BW[5][0];
-    cards.forEach((c,i)=>{const n=1-Math.pow(1-clamp((E-s6-i*.012)/.05),3);
+    cards.forEach((c,i)=>{const n=1-Math.pow(1-clamp((E-s6-i*.012)/.05),3);if(n===lastN[i])return;lastN[i]=n;
       c.style.opacity=n;c.style.transform=`translateY(${(1-n)*60}px) rotate(${tilts[i]*n}deg) scale(${.92+.08*n})`;});
     let a=0;SEG.forEach((g,k)=>{if(E>=g[0])a=k});
     if(a!==lastActive){rail[lastActive].classList.remove('on');rail[a].classList.add('on');lastActive=a}
   }
 }
+resize();new ResizeObserver(resize).observe(hero);
+hosted();
 
 /* ---- Lenis ---- */
 let lenis=null;
-try{if(window.Lenis)lenis=new Lenis({lerp:.09,smoothWheel:true,syncTouch:false})}catch(e){}
-function raf(t){if(lenis)lenis.raf(t);frame();requestAnimationFrame(raf)}
+// touch screens already scroll smoothly on their own; Lenis' listeners would only hold them back
+const touch=matchMedia('(hover:none) and (pointer:coarse)').matches;
+try{if(window.Lenis&&!touch)lenis=new Lenis({lerp:.09,smoothWheel:true,syncTouch:false})}catch(e){}
+function raf(t){if(lenis)lenis.raf(t);frame(t);requestAnimationFrame(raf)}
 requestAnimationFrame(raf);
 document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{
   const t=document.querySelector(a.getAttribute('href'));if(!t)return;e.preventDefault();
